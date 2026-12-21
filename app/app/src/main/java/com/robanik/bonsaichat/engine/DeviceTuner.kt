@@ -17,6 +17,10 @@ data class DeviceProfile(
     val hasFp16: Boolean,
     val androidSdk: Int,
     val abi: String,
+    /** Hex-маска только больших ядер (например "C0" для cpu6,cpu7). Пусто, если частоты не прочитались. */
+    val bigCpuMask: String = "",
+    /** Hex-маска 4 самых быстрых ядер (2 больших + 2 малых). */
+    val fastCpuMask: String = "",
 ) {
     val ramGb: Double get() = totalRamMb / 1024.0
     val isSnapdragon695: Boolean
@@ -37,7 +41,11 @@ data class DeviceProfile(
  *
  * Snapdragon 695 = 2× Cortex-A78 (2.2 ГГц) + 4× Cortex-A55 (1.8 ГГц).
  * На маленьких ядрах барьер синхронизации съедает выигрыш, поэтому 4 потока
- * (2 больших + 2 малых) обычно быстрее, чем 6. Пользователь может поменять вручную.
+ * (2 больших + 2 малых) обычно быстрее, чем 6.
+ *
+ * На телефоне невозможно заранее знать, что быстрее: 4 потока на всех ядрах или
+ * 2 потока, прижатые к A78. Поэтому tuneCandidates() даёт несколько вариантов,
+ * приложение замеряет каждый и сохраняет лучший (авто-тюнинг по месту).
  */
 object DeviceTuner {
 
@@ -48,14 +56,21 @@ object DeviceTuner {
         val totalMb = mi.totalMem / (1024 * 1024)
 
         val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
-        val freqs = (0 until cores).mapNotNull { i ->
+        val freqs = (0 until cores).map { i ->
             readLong("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq")
         }
-        val maxFreq = freqs.maxOrNull() ?: 0L
-        val big = if (freqs.isEmpty() || maxFreq <= 0L) {
-            (cores + 1) / 2
+        val known = freqs.withIndex().filter { it.value != null }.map { it.index to it.value!! }
+        val maxFreq = known.maxOfOrNull { it.second } ?: 0L
+        val bigIdx = if (known.isEmpty() || maxFreq <= 0L) {
+            emptyList()
         } else {
-            freqs.count { it >= maxFreq * 0.75 }.coerceAtLeast(1)
+            known.filter { it.second >= maxFreq * 0.75 }.map { it.first }
+        }
+        val big = if (bigIdx.isEmpty()) (cores + 1) / 2 else bigIdx.size.coerceAtLeast(1)
+        val fastIdx = if (known.isEmpty()) {
+            emptyList()
+        } else {
+            known.sortedByDescending { it.second }.take(minOf(cores, 4)).map { it.first }.sorted()
         }
 
         val features = readText("/proc/cpuinfo")
@@ -81,7 +96,17 @@ object DeviceTuner {
             hasFp16 = hasFp16,
             androidSdk = Build.VERSION.SDK_INT,
             abi = abi,
+            bigCpuMask = maskOf(bigIdx),
+            fastCpuMask = maskOf(fastIdx),
         )
+    }
+
+    /** Битовая маска ядер в hex: cpu6,cpu7 -> "C0". */
+    fun maskOf(indices: List<Int>): String {
+        if (indices.isEmpty()) return ""
+        var bits = 0L
+        indices.forEach { i -> if (i in 0..62) bits = bits or (1L shl i) }
+        return if (bits == 0L) "" else bits.toString(16).uppercase()
     }
 
     /** Контекст по размеру модели: 27B на 8 ГБ — только небольшой контекст. */
@@ -119,6 +144,11 @@ object DeviceTuner {
                 cacheReuse = 256,
                 useVulkan = useGpu,
                 gpuLayers = 0,
+                cpuMask = "",
+                cpuStrict = false,
+                poll = 100,
+                prio = 0,
+                noWarmup = true,
             )
         } else {
             val threads = (profile.bigCores * 2).coerceIn(2, profile.cores)
@@ -139,8 +169,45 @@ object DeviceTuner {
                 cacheReuse = 256,
                 useVulkan = useGpu,
                 gpuLayers = 0,
+                cpuMask = "",
+                cpuStrict = false,
+                poll = 100,
+                prio = 0,
+                noWarmup = true,
             )
         }
+    }
+
+    /**
+     * Варианты для авто-тюнинга на телефоне: приложение запускает каждый, меряет
+     * ток/с и сохраняет лучший. Список отсортирован от самого безопасного.
+     */
+    fun tuneCandidates(
+        profile: DeviceProfile,
+        modelSizeGb: Double,
+        hasMtp: Boolean,
+        base: EngineConfig,
+    ): List<Pair<String, EngineConfig>> {
+        val out = mutableListOf<Pair<String, EngineConfig>>()
+        out += "Потоки ${base.threads}, все ядра" to base.copy(poll = 100, cpuMask = "", cpuStrict = false)
+        if (profile.bigCpuMask.isNotBlank() && profile.bigCores <= 2) {
+            val t = profile.bigCores.coerceIn(1, profile.cores)
+            out += "Потоки $t, только большие ядра (маска ${profile.bigCpuMask})" to base.copy(
+                threads = t, threadsBatch = t, cpuMask = profile.bigCpuMask, cpuStrict = true, poll = 100,
+            )
+        }
+        if (profile.fastCpuMask.isNotBlank() && profile.cores > 4) {
+            val t = 4.coerceAtMost(profile.cores)
+            out += "Потоки $t, 2 больших + 2 малых (маска ${profile.fastCpuMask})" to base.copy(
+                threads = t, threadsBatch = t, cpuMask = profile.fastCpuMask, cpuStrict = true, poll = 100,
+            )
+        }
+        if (hasMtp) {
+            out += (if (base.mtp) "MTP выключен" else "MTP включён (n-max 1)") to base.copy(
+                mtp = !base.mtp, specNMax = 1,
+            )
+        }
+        return out
     }
 
     /** Примерная оценка, поместится ли модель в ОЗУ (веса + KV-кеш + буферы). */

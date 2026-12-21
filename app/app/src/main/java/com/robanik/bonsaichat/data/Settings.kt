@@ -27,6 +27,12 @@ data class EngineConfig(
     val cacheReuse: Int = 256,
     val useVulkan: Boolean = false,
     val gpuLayers: Int = 0,
+    // --- v1.1: управление потоками и запуском ---
+    val cpuMask: String = "",       // hex-маска ядер для генерации, пусто = все ядра
+    val cpuStrict: Boolean = false, // --cpu-strict 1: жёсткая привязка потоков к ядрам маски
+    val poll: Int = 50,             // --poll: 100 = потоки ждут работу в горячем цикле
+    val prio: Int = 0,              // --prio: 0 обычный, 2 высокий
+    val noWarmup: Boolean = true,   // --no-warmup: не тратить время на прогрев при старте
 )
 
 @Serializable
