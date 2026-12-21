@@ -1,0 +1,17 @@
+# tooling and local artifacts (never commit)
+tools/
+*.tar.gz
+*.zip
+models/
+# engine binaries are fetched/built by scripts (fetch-prebuilt.sh / build-engine.sh)
+app/app/src/main/jniLibs/
+# Android / Gradle intermediates
+.gradle/
+app/build/
+build/
+app/app/build/
+local.properties
+*.iml
+.idea/
+# temporary downloads
+*.part
