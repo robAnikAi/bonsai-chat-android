@@ -1,0 +1,71 @@
+name: Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'scripts/**'
+      - '.github/workflows/release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK + NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;27.2.12479018 cmake;3.22.1'
+          log-accepted-android-sdk-licenses: true
+
+      - name: Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Fetch PrismML engine for Android arm64
+        run: |
+          chmod +x scripts/*.sh
+          ./scripts/fetch-prebuilt.sh
+
+      - name: Build release APK
+        run: |
+          cd app
+          gradle --no-daemon assembleRelease
+          mkdir -p ../release
+          cp app/build/outputs/apk/release/app-release.apk ../release/BonsaiChat-1.0.0-arm64.apk
+          sha256sum ../release/BonsaiChat-1.0.0-arm64.apk
+
+      - name: Verify APK signature and contents
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$APKSIGNER" verify --verbose --print-certs release/BonsaiChat-1.0.0-arm64.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump badging release/BonsaiChat-1.0.0-arm64.apk | grep -E "^package|sdkVersion|targetSdk|native-code" || true
+          unzip -l release/BonsaiChat-1.0.0-arm64.apk | grep 'lib/arm64-v8a'
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: BonsaiChat 1.0.0 (arm64)
+          body: |
+            BonsaiChat 1.0.0 — Android-приложение (Kotlin + Compose) для Ternary Bonsai 2.5 (27B / 9B / 4B / 2B)
+            через llama.cpp форка PrismML (ветка `prism`, коммит `751851b`).
+
+            - Встроенный движок llama-server (arm64), поддержка PTQ1_0 / PQ2_0 / Q2_0 и MTP draft head.
+            - Авто-подбор настроек под Snapdragon 695 (4 потока, KV q8_0, ctx 2048 для 27B, MTP n-max 2).
+            - Скачивание моделей с Hugging Face, импорт GGUF, чат, замер скорости.
+          files: release/BonsaiChat-1.0.0-arm64.apk
