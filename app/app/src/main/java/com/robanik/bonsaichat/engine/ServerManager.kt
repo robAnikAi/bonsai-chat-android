@@ -71,6 +71,7 @@ class ServerManager(private val context: Context) {
             if (first.isSuccess) return@withContext Result.success(Unit)
 
             if (effective.mtp) {
+                // MTP-флаги не приняты движком — запускаем без спекулятивного декодирования.
                 val log = currentLogTail()
                 if (log.contains("draft-mtp", true) || log.contains("spec-type", true) ||
                     log.contains("unknown argument", true) || log.contains("invalid argument", true) ||
@@ -200,6 +201,12 @@ class ServerManager(private val context: Context) {
         a += listOf("-np", "1")
         a += listOf("--jinja")
         a += listOf("--cache-reuse", cfg.cacheReuse.toString())
+        if (cfg.noWarmup) a += listOf("--no-warmup")
+        a += listOf("--poll", cfg.poll.coerceIn(0, 100).toString())
+        if (cfg.prio != 0) a += listOf("--prio", cfg.prio.toString())
+        if (cfg.cpuMask.isNotBlank()) {
+            a += listOf("-C", cfg.cpuMask.trim(), "--cpu-strict", if (cfg.cpuStrict) "1" else "0")
+        }
         if (!cfg.mmap) a += listOf("--no-mmap")
         if (cfg.kvTypeK != "f16") a += listOf("--cache-type-k", cfg.kvTypeK)
         if (cfg.kvTypeV != "f16") a += listOf("--cache-type-v", cfg.kvTypeV)
