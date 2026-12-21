@@ -56,18 +56,38 @@ data class AppSettings(
     val activeModelId: String? = null,
 )
 
+/**
+ * JSON-кодек настроек, отделённый от DataStore, чтобы его можно было тестировать
+ * обычным JUnit-тестом без Android. Требует плагин kotlinx.serialization
+ * (id("org.jetbrains.kotlin.plugin.serialization")): без него сериализатор
+ * AppSettings не генерируется и в рантайме летит SerializationException.
+ */
+object SettingsCodec {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun encode(settings: AppSettings): String = json.encodeToString(settings)
+
+    /** Битый или чужой JSON не роняет приложение: возвращаются настройки по умолчанию. */
+    fun decode(raw: String?): AppSettings {
+        if (raw.isNullOrBlank()) return AppSettings()
+        return runCatching { json.decodeFromString<AppSettings>(raw) }.getOrDefault(AppSettings())
+    }
+}
+
 private val Context.dataStore by preferencesDataStore(name = "bonsai_settings")
 private val KEY = stringPreferencesKey("settings_json")
 
 class SettingsStore(private val context: Context) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-
     suspend fun load(): AppSettings {
-        val raw = context.dataStore.data.first()[KEY] ?: return AppSettings()
-        return runCatching { json.decodeFromString<AppSettings>(raw) }.getOrDefault(AppSettings())
+        val raw = context.dataStore.data.first()[KEY]
+        return SettingsCodec.decode(raw)
     }
 
     suspend fun save(settings: AppSettings) {
-        context.dataStore.edit { it[KEY] = json.encodeToString(settings) }
+        val encoded = SettingsCodec.encode(settings)
+        context.dataStore.edit { it[KEY] = encoded }
     }
 }
