@@ -11,13 +11,14 @@ Armv8.2-A, dotprod + fp16, без i8mm), Adreno 619, 8 ГБ ОЗУ, Android 13, 
 
 Готовый подписанный APK лежит в GitHub Releases:
 
-**https://github.com/robAnikAi/bonsai-chat-android/releases/download/v1.1.0/BonsaiChat-1.1.0-arm64.apk**
+**https://github.com/robAnikAi/bonsai-chat-android/releases/download/v1.1.1/BonsaiChat-1.1.1-arm64.apk**
 
-- Package: `com.robanik.bonsaichat`, version 1.1.0 (versionCode 2), minSdk 28, targetSdk 34, ABI arm64-v8a.
+- Package: `com.robanik.bonsaichat`, version 1.1.1 (versionCode 3), minSdk 28, targetSdk 34, ABI arm64-v8a.
 - Подпись: `CN=BonsaiChat, OU=Robanik, O=Robanik, C=RU` (v2), keystore в `app/keystore/bonsaichat.jks`
   (пароль/alias `bonsaichat`), чтобы локальная и CI-сборка имели одну подпись.
 - Размер ~53 МБ: приложение + 15 обрезанных arm64 библиотек движка.
-- Предыдущая версия: [v1.0.0](https://github.com/robAnikAi/bonsai-chat-android/releases/download/v1.0.0/BonsaiChat-1.0.0-arm64.apk).
+- **Исправлено в 1.1.1:** вылет `SerializationException: Serializer for class 'AppSettings' is not found` при сохранении настроек — в сборку добавлен плагин `kotlinx.serialization`, правила ProGuard и JUnit-тест на сохранение/загрузку настроек.
+- Предыдущая версия: [v1.1.0](https://github.com/robAnikAi/bonsai-chat-android/releases/download/v1.1.0/BonsaiChat-1.1.0-arm64.apk).
 
 ## Что умеет приложение
 
@@ -31,11 +32,10 @@ Armv8.2-A, dotprod + fp16, без i8mm), Adreno 619, 8 ГБ ОЗУ, Android 13, 
   несколько конфигураций (все ядра, только A78 по маске `-C`, 2 больших + 2 малых, MTP вкл/выкл),
   меряет ток/с каждой и сохраняет самую быструю. Настройки потоков: `--poll`, `--prio`, `--no-warmup`.
 - Авто-подбор (DeviceTuner): определяет Snapdragon 695 по SoC/ядры/ОЗУ и выставляет
-  потоки=4, KV q8_0, ctx 2048 (27B) / 4096 (9B) / 8192 (4B, 2B), MTP n-max 1 для моделей < 5.5 ГБ,
-  `--poll 100`, `--no-warmup`.
+  потоки=4, KV q8_0, ctx 2048 (27B) / 4096 (9B) / 8192 (4B, 2B), MTP n-max 1 для моделей < 5.5 ГБ.
 
 Подробно про настройки, MTP, Vulkan и оценки: [docs/TUNING.md](docs/TUNING.md).
-Идеи ускорения и что из них проверено: [docs/IDEAS-15.md](docs/IDEAS-15.md).
+Разбор идеи сжатия весов: [docs/WEIGHT-COMPRESSION.md](docs/WEIGHT-COMPRESSION.md).
 
 ## Результаты замеров
 
@@ -69,6 +69,7 @@ v1.1, попытка ускорить (ПК-сборщик, подробност
   PQ2_0 (7.25 ГБ) и Q2_0 (7.67 ГБ) — нет.
 - Оценка для Snapdragon 695 (не замер): 27B ~1.5–2.5 ток/с, 9B ~4–7, 4B ~8–14, 2B ~15–25.
 - Полные таблицы и сырые данные: [bench/RESULTS.md](bench/RESULTS.md), [bench/RESULTS-v1.1.md](bench/RESULTS-v1.1.md).
+- Сжатие потока весов (идея 16): [docs/WEIGHT-COMPRESSION.md](docs/WEIGHT-COMPRESSION.md) — максимум −18% размера только для PQ2_0, для скорости непригодно.
 
 ## Что сделано по движку
 
@@ -84,8 +85,9 @@ v1.1, попытка ускорить (ПК-сборщик, подробност
   Ожидаемый выигрыш на Adreno 619 нулевой/отрицательный: GPU делит память и шину с CPU.
 - Переупаковка 27B: PTQ1_0 (1.75 бит/вес) уже самый компактный формат, влезающий в 8 ГБ;
   PQ2_0/Q2_0 больше по размеру, для 8 ГБ не подходят. Дообучение не делалось.
-- v1.1: проверено, что Android-бинарник PrismML принимает `--poll`, `--prio`, `--no-warmup`,
-  `--cache-reuse`, `-C/--cpu-mask`, `--cpu-strict`, `--spec-type draft-mtp`.
+- v1.1.1: в сборку добавлен плагин `org.jetbrains.kotlin.plugin.serialization` (без него сериализатор
+  `AppSettings` не генерировался и сохранение настроек падало), правила ProGuard для сериализаторов, JUnit-тест
+  `SettingsSerializationTest` (6 тестов).
 
 ## Структура репозитория
 
@@ -93,10 +95,10 @@ v1.1, попытка ускорить (ПК-сборщик, подробност
 | --- | --- |
 | `app/` | Android-проект (Kotlin, Compose, Material 3), `app/app/src/main/jniLibs` — библиотеки движка (не в git) |
 | `scripts/` | `fetch-prebuilt.sh`, `build-engine.sh`, `build-apk.sh`, `build-host.sh`, `bench-pc.sh`, `bench-android.sh`, `fetch-models.sh`, `cleanup.sh` |
-| `bench/` | `bench_server.py`, `RESULTS.md`, `RESULTS-v1.1.md`, сырые JSONL и таблицы замеров |
-| `docs/` | `BUILD.md`, `MODELS.md`, `TUNING.md`, `IDEAS-15.md` |
+| `bench/` | `bench_server.py`, `RESULTS.md`, `RESULTS-v1.1.md`, `gguf_weights.py`, `weight_repack.py`, сырые JSONL и таблицы замеров |
+| `docs/` | `BUILD.md`, `MODELS.md`, `TUNING.md`, `IDEAS-15.md`, `WEIGHT-COMPRESSION.md` |
 | `release/` | APK (в git не коммитится, публикуется в Releases) |
-| `.github/workflows/release.yml` | CI: сборка APK, проверка подписи, публикация Release `v1.1.0` |
+| `.github/workflows/release.yml` | CI: тесты, сборка APK, проверка подписи, публикация Release `v1.1.1` |
 
 ## Сборка
 
@@ -104,7 +106,7 @@ v1.1, попытка ускорить (ПК-сборщик, подробност
 export JAVA_HOME=$PWD/tools/jdk        # JDK 17
 export ANDROID_HOME=$PWD/tools/sdk     # Android SDK 34 + NDK r27c + cmake 3.22.1
 ./scripts/fetch-prebuilt.sh            # бинарники движка в jniLibs (обрезаются llvm-strip)
-./scripts/build-apk.sh                 # → release/BonsaiChat-1.1.0-arm64.apk
+./scripts/build-apk.sh                 # → release/BonsaiChat-1.1.1-arm64.apk
 ```
 
 Подробнее: [docs/BUILD.md](docs/BUILD.md), [docs/MODELS.md](docs/MODELS.md).
@@ -117,7 +119,8 @@ export ANDROID_HOME=$PWD/tools/sdk     # Android SDK 34 + NDK r27c + cmake 3.22.
 - Авто-тюнинг (маска ядер `-C`, `--poll`, MTP для 27B) написан и компилируется, но на телефоне
   не запускался: эффект big.LITTLE на ПК не воспроизводится.
 - Vulkan на Adreno 619 не замерялся; OpenCL в форке отсутствует.
-- 9B и 2B на ПК в v1.0 не замерялись (в v1.1 9B PQ2_0 base — 5.64 ток/с).
+- 9B и 2B на ПК в v1.0 не замерялись (9B PQ2_0 в v1.1 — 5.64 ток/с).
+- Тест настроек (`SettingsSerializationTest`, 6 тестов) пройден на JVM; на телефоне экран настроек после исправления не проверялся.
 
 ## Лицензия
 
