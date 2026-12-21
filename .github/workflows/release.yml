@@ -38,16 +38,16 @@ jobs:
 
       - name: Ensure NDK llvm-strip
         run: |
-          STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+          STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
           if [ -z "$STRIP" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME" -maxdepth 6 -name sdkmanager -type f 2>/dev/null | head -1 || true)"
+            SDKMANAGER="$(find "$ANDROID_HOME" -maxdepth 6 -name sdkmanager \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
             echo "NDK нет, ставлю через ${SDKMANAGER:-sdkmanager}…"
             if [ -n "$SDKMANAGER" ]; then
               yes | "$SDKMANAGER" "ndk;27.2.12479018" > /tmp/ndk-install.log 2>&1 || tail -5 /tmp/ndk-install.log
             else
               yes | command -v sdkmanager | true
             fi
-            STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+            STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
           fi
           echo "llvm-strip: ${STRIP:-NOT FOUND}"
           echo "LLVM_STRIP=$STRIP" >> "$GITHUB_ENV"

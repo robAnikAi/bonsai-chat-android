@@ -2,9 +2,7 @@
 # Скачивает официальные PrismML Android arm64 бинарники llama.cpp (ветка prism)
 # и кладёт обрезанные (stripped) библиотеки в app/app/src/main/jniLibs/arm64-v8a.
 #
-# Требуется: curl, tar, Android NDK (llvm-strip). Путь к llvm-strip можно задать
-# через LLVM_STRIP; иначе ищется в tools/sdk/ndk, $ANDROID_HOME/ndk,
-# $ANDROID_SDK_ROOT/ndk, /usr/local/lib/android/sdk/ndk, $ANDROID_NDK* и др.
+# Требуется: curl, tar, Android NDK (llvm-strip). Путь к NDK: $ANDROID_NDK или $ANDROID_HOME/ndk/*.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${PRISM_TAG:-prism-b12368-cefef7c}"
@@ -14,17 +12,17 @@ JNI="$ROOT/app/app/src/main/jniLibs/arm64-v8a"
 
 STRIP="${LLVM_STRIP:-}"
 for base in "$ROOT/tools/sdk/ndk" "${ANDROID_HOME:-}/ndk" "${ANDROID_SDK_ROOT:-}/ndk" /usr/local/lib/android/sdk/ndk; do
-  [ -n "$STRIP" ] && break
   [ -d "$base" ] || continue
   NDK="$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1 || true)"
   if [ -n "$NDK" ]; then
-    STRIP="$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    STRIP="$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
+    [ -n "$STRIP" ] && break
   fi
 done
 if [ -z "$STRIP" ]; then
   for v in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK:-}"; do
     [ -n "$v" ] && [ -d "$v" ] || continue
-    STRIP="$(find "$v/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    STRIP="$(find "$v/toolchains/llvm/prebuilt" -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
     [ -n "$STRIP" ] && break
   done
 fi
@@ -32,7 +30,7 @@ if [ -z "$STRIP" ]; then
   # запасной вариант: широкий поиск там, где обычно лежит Android SDK/NDK
   for v in /usr/local/lib/android /usr/lib/android-sdk /opt "$HOME" "${RUNNER_TOOL_CACHE:-}"; do
     [ -n "$v" ] && [ -d "$v" ] || continue
-    STRIP="$(find "$v" -maxdepth 7 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    STRIP="$(find "$v" -maxdepth 7 -name llvm-strip \( -type f -o -type l \) 2>/dev/null | head -1 || true)"
     [ -n "$STRIP" ] && break
   done
 fi
@@ -62,6 +60,7 @@ else
   echo "llvm-strip не найден — библиотеки останутся с отладочной информацией (APK будет больше). Задайте LLVM_STRIP=/путь/к/llvm-strip."
 fi
 
+# Проверка, что движок на месте.
 test -f "$JNI/libllama-server.so"
 du -sh "$JNI"
 ls -1 "$JNI"
