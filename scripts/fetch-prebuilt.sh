@@ -2,8 +2,9 @@
 # Скачивает официальные PrismML Android arm64 бинарники llama.cpp (ветка prism)
 # и кладёт обрезанные (stripped) библиотеки в app/app/src/main/jniLibs/arm64-v8a.
 #
-# Требуется: curl, tar, Android NDK (llvm-strip). Ищет llvm-strip в tools/sdk/ndk,
-# $ANDROID_HOME/ndk, $ANDROID_SDK_ROOT/ndk, /usr/local/lib/android/sdk/ndk, $ANDROID_NDK*.
+# Требуется: curl, tar, Android NDK (llvm-strip). Путь к llvm-strip можно задать
+# через LLVM_STRIP; иначе ищется в tools/sdk/ndk, $ANDROID_HOME/ndk,
+# $ANDROID_SDK_ROOT/ndk, /usr/local/lib/android/sdk/ndk, $ANDROID_NDK*.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${PRISM_TAG:-prism-b12368-cefef7c}"
@@ -11,13 +12,13 @@ URL="https://github.com/PrismML-Eng/llama.cpp/releases/download/${TAG}/llama-${T
 TMP="$ROOT/tools/prebuilt"
 JNI="$ROOT/app/app/src/main/jniLibs/arm64-v8a"
 
-STRIP=""
+STRIP="${LLVM_STRIP:-}"
 for base in "$ROOT/tools/sdk/ndk" "${ANDROID_HOME:-}/ndk" "${ANDROID_SDK_ROOT:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+  [ -n "$STRIP" ] && break
   [ -d "$base" ] || continue
   NDK="$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1 || true)"
   if [ -n "$NDK" ]; then
     STRIP="$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
-    [ -n "$STRIP" ] && break
   fi
 done
 if [ -z "$STRIP" ]; then
@@ -50,7 +51,7 @@ if [ -n "$STRIP" ]; then
   for f in "$JNI"/lib*.so; do "$STRIP" --strip-unneeded "$f" 2>/dev/null || true; done
   echo "Обрезано через $STRIP"
 else
-  echo "llvm-strip не найден — библиотеки останутся с отладочной информацией (APK будет больше)."
+  echo "llvm-strip не найден — библиотеки останутся с отладочной информацией (APK будет больше). Задайте LLVM_STRIP=/путь/к/llvm-strip."
 fi
 
 test -f "$JNI/libllama-server.so"
