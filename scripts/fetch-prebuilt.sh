@@ -2,7 +2,8 @@
 # Скачивает официальные PrismML Android arm64 бинарники llama.cpp (ветка prism)
 # и кладёт обрезанные (stripped) библиотеки в app/app/src/main/jniLibs/arm64-v8a.
 #
-# Требуется: curl, tar, Android NDK (llvm-strip). Путь к NDK: $ANDROID_NDK или $ANDROID_HOME/ndk/*.
+# Требуется: curl, tar, Android NDK (llvm-strip). Ищет llvm-strip в tools/sdk/ndk,
+# $ANDROID_HOME/ndk, $ANDROID_SDK_ROOT/ndk, /usr/local/lib/android/sdk/ndk, $ANDROID_NDK*.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${PRISM_TAG:-prism-b12368-cefef7c}"
@@ -10,16 +11,21 @@ URL="https://github.com/PrismML-Eng/llama.cpp/releases/download/${TAG}/llama-${T
 TMP="$ROOT/tools/prebuilt"
 JNI="$ROOT/app/app/src/main/jniLibs/arm64-v8a"
 
-NDK="${ANDROID_NDK:-}"
-if [ -z "$NDK" ]; then
-  NDK="$(ls -d "$ROOT"/tools/sdk/ndk/* 2>/dev/null | sort -V | tail -1 || true)"
-fi
-if [ -z "$NDK" ] && [ -n "${ANDROID_HOME:-}" ]; then
-  NDK="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1 || true)"
-fi
 STRIP=""
-if [ -n "$NDK" ]; then
-  STRIP="$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+for base in "$ROOT/tools/sdk/ndk" "${ANDROID_HOME:-}/ndk" "${ANDROID_SDK_ROOT:-}/ndk" /usr/local/lib/android/sdk/ndk; do
+  [ -d "$base" ] || continue
+  NDK="$(ls -d "$base"/* 2>/dev/null | sort -V | tail -1 || true)"
+  if [ -n "$NDK" ]; then
+    STRIP="$(find "$NDK/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    [ -n "$STRIP" ] && break
+  fi
+done
+if [ -z "$STRIP" ]; then
+  for v in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK:-}"; do
+    [ -n "$v" ] && [ -d "$v" ] || continue
+    STRIP="$(find "$v/toolchains/llvm/prebuilt" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    [ -n "$STRIP" ] && break
+  done
 fi
 
 mkdir -p "$TMP" "$JNI"
@@ -47,7 +53,6 @@ else
   echo "llvm-strip не найден — библиотеки останутся с отладочной информацией (APK будет больше)."
 fi
 
-# Проверка, что движок на месте.
 test -f "$JNI/libllama-server.so"
 du -sh "$JNI"
 ls -1 "$JNI"
