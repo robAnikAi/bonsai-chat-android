@@ -6,10 +6,12 @@ OpenAI-совместимый /v1/chat/completions и печатает ток/с
 Пример:
   python3 bench/bench_server.py --bin-dir tools/build-host/bin --bin llama-server \
       --model tools/models/4B-PQ2_0-MTP.gguf --label "4B PQ2_0+MTP" --case baseline --case mtp2
+  python3 bench/bench_server.py ... --extra "--poll 100 --prio 2" --extra "-md 2B.gguf --spec-type draft-simple"
 """
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -55,8 +57,10 @@ def run_case(args, case, port):
                   "--spec-draft-n-max", str(cfg.get("nmax", 2)),
                   "--spec-draft-n-min", "0",
                   "--spec-draft-p-min", str(cfg.get("pmin", 0.1))]
+    for chunk in args.extra:
+        extra += shlex.split(chunk)
     cmd = [args.bin, "-m", args.model, "--alias", "bonsai", "--host", "127.0.0.1",
-           "--port", str(port), "--jinja"] + common + extra
+           "--port", str(port), "--jinja", "--no-warmup"] + common + extra
     base = f"http://127.0.0.1:{port}"
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = args.bin_dir + os.pathsep + env.get("LD_LIBRARY_PATH", "")
@@ -82,6 +86,12 @@ def run_case(args, case, port):
             "cache_prompt": True,
             "chat_template_kwargs": {"enable_thinking": False},
         }
+        if args.warm:
+            # прогрев кеша промпта: тот же запрос, результаты не учитываем
+            try:
+                post(base, payload, timeout=900)
+            except Exception:
+                pass
         t0 = time.time()
         obj = post(base, payload, timeout=900)
         wall = time.time() - t0
@@ -91,8 +101,10 @@ def run_case(args, case, port):
             "case": case,
             "label": args.label,
             "model": os.path.basename(args.model),
+            "draft": os.path.basename(args.extra_draft) if getattr(args, "extra_draft", "") else None,
             "threads": args.threads,
             "ctx": args.ctx,
+            "warm": bool(args.warm),
             "flags": extra,
             "load_s": round(load_s, 2),
             "tg_tps": round(t.get("predicted_per_second", 0.0), 2),
@@ -129,9 +141,24 @@ def main():
     ap.add_argument("--case", dest="cases", action="append", default=[],
                     help="baseline | kv_q8 | mtp1 | mtp2 | mtp3 | mtp2_pmin0 | mtp2_kv")
     ap.add_argument("--json-out", default="")
+    ap.add_argument("--extra", action="append", default=[],
+                    help="дополнительные аргументы llama-server (можно повторять)")
+    ap.add_argument("--warm", action="store_true",
+                    help="сделать один такой же запрос заранее (проверка кеша промпта)")
+    ap.add_argument("--long-prompt", action="store_true",
+                    help="длинный промпт (~500 токенов) для замера обработки промпта")
     a = ap.parse_args()
-    if os.sep not in a.bin and not os.path.isabs(a.bin):
-        a.bin = os.path.join(a.bin_dir, a.bin)
+    a.extra_draft = ""
+    for chunk in a.extra:
+        parts = shlex.split(chunk)
+        for i, tok in enumerate(parts):
+            if tok in ("-md", "--model-draft", "--spec-draft-model") and i + 1 < len(parts):
+                a.extra_draft = parts[i + 1]
+    if a.long_prompt:
+        a.prompt = ("You are given a technical description. " * 12) + (
+            "List ten ways to reduce memory traffic when running a large language model on a phone CPU. "
+            "Keep each item under ten words.\n") + (
+            "Here is background context about small devices: " * 20) + "Now answer: what is a cache line?"
     if not a.label:
         a.label = os.path.basename(a.model)
     all_cases = {
