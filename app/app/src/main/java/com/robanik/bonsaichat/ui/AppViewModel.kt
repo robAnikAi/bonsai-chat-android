@@ -231,6 +231,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateEngine(cfg: EngineConfig, fromAuto: Boolean = false) {
         val newSettings = _state.value.settings.copy(engine = cfg, autoTune = if (fromAuto) true else false)
         setSettings(newSettings)
+        // Менялись параметры движка — старый процесс больше не подходит.
         stopServer()
     }
 
@@ -436,6 +437,69 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             } catch (t: Throwable) {
                 _state.update { it.copy(benchRunning = false, benchResult = "Ошибка: ${t.message?.take(300)}") }
+            }
+        }
+    }
+
+    /**
+     * Авто-тюнинг на телефоне: по очереди запускает варианты (все ядра / только A78 /
+     * 2 больших + 2 малых / MTP вкл-выкл), меряет ток/с и сохраняет самый быстрый.
+     * После этого авто-подбор выключается, чтобы сохранённые настройки не перезаписывались.
+     */
+    fun autoTuneNow() {
+        val st0 = _state.value
+        if (st0.benchRunning) return
+        val info = activeModelInfo(st0)
+        val row = info?.let { i -> st0.rows.firstOrNull { it.info.id == i.id && it.installed && it.file != null } }
+        val profile = st0.profile
+        if (row == null || profile == null) {
+            _state.update { it.copy(benchResult = "Сначала откройте установленную модель в чате, затем нажмите авто-тюнинг.") }
+            return
+        }
+        _state.update { it.copy(benchRunning = true, benchResult = "Авто-тюнинг: готовлю варианты…") }
+        viewModelScope.launch {
+            val base = if (st0.settings.autoTune) DeviceTuner.autoConfig(profile, row.info.sizeGb, row.info.hasMtp) else st0.settings.engine
+            val candidates = DeviceTuner.tuneCandidates(profile, row.info.sizeGb, row.info.hasMtp, base)
+            val sb = StringBuilder("Авто-тюнинг «${row.info.name}»:\n")
+            var best: Pair<String, EngineConfig>? = null
+            var bestTg = -1.0
+            try {
+                for ((name, cfg) in candidates) {
+                    _state.update { it.copy(benchResult = "$sb\nПроверяю: $name …") }
+                    server.stop()
+                    val started = server.start(row.info.id, row.file!!, cfg)
+                    if (started.isFailure) {
+                        sb.append("• $name: не запустилось\n")
+                        continue
+                    }
+                    val t = chatClient.benchmark().getOrNull()
+                    if (t == null || t.predictedPerSecond <= 0.0) {
+                        sb.append("• $name: замер не удался\n")
+                        continue
+                    }
+                    sb.append(String.format("• %s: %.2f ток/с (промпт %.1f)\n", name, t.predictedPerSecond, t.promptPerSecond))
+                    if (t.predictedPerSecond > bestTg) {
+                        bestTg = t.predictedPerSecond
+                        best = name to cfg
+                    }
+                }
+            } finally {
+                server.stop()
+            }
+            val chosen = best
+            if (chosen != null) {
+                setSettings(_state.value.settings.copy(engine = chosen.second, autoTune = false))
+                val text = "$sb\nЛучший вариант: ${chosen.first} — ${String.format("%.2f", bestTg)} ток/с.\nНастройки сохранены (авто-подбор выключен, чтобы их не перезаписать)."
+                _state.update { it.copy(benchRunning = false, benchResult = text) }
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        File(getApplication<Application>().filesDir, "logs/bench.log").appendText(
+                            "${System.currentTimeMillis()} autotune model=${row.info.id} best=${chosen.first} tg=$bestTg cfg=${chosen.second}\n"
+                        )
+                    }
+                }
+            } else {
+                _state.update { it.copy(benchRunning = false, benchResult = "$sb\nНе удалось замерить ни один вариант.") }
             }
         }
     }
