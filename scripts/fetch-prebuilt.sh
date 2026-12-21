@@ -32,7 +32,7 @@ if [ -z "$STRIP" ]; then
   # запасной вариант: широкий поиск там, где обычно лежит Android SDK/NDK
   for v in /usr/local/lib/android /usr/lib/android-sdk /opt "$HOME" "${RUNNER_TOOL_CACHE:-}"; do
     [ -n "$v" ] && [ -d "$v" ] || continue
-    STRIP="$(find "$v" -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+    STRIP="$(find "$v" -maxdepth 7 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
     [ -n "$STRIP" ] && break
   done
 fi

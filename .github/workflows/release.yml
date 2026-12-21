@@ -36,26 +36,31 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Ensure NDK llvm-strip
+        run: |
+          STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+          if [ -z "$STRIP" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME" -maxdepth 6 -name sdkmanager -type f 2>/dev/null | head -1 || true)"
+            echo "NDK нет, ставлю через ${SDKMANAGER:-sdkmanager}…"
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" "ndk;27.2.12479018" > /tmp/ndk-install.log 2>&1 || tail -5 /tmp/ndk-install.log
+            else
+              yes | command -v sdkmanager | true
+            fi
+            STRIP="$(find "$ANDROID_HOME" -maxdepth 6 -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+          fi
+          echo "llvm-strip: ${STRIP:-NOT FOUND}"
+          echo "LLVM_STRIP=$STRIP" >> "$GITHUB_ENV"
+
       - name: Fetch PrismML engine for Android arm64
         run: |
           chmod +x scripts/*.sh
-          # Надёжно ищем llvm-strip из NDK (setup-android кладёт NDK в SDK/ndk/<версия>).
-          SEARCH="/usr/local/lib/android /usr/lib/android-sdk /opt $HOME ${RUNNER_TOOL_CACHE:-}"
-          for d in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK:-}"; do
-            [ -n "$d" ] && [ -d "$d" ] && SEARCH="$SEARCH $d"
-          done
-          STRIP="$(find $SEARCH -name llvm-strip -type f 2>/dev/null | head -1 || true)"
-          echo "llvm-strip: ${STRIP:-NOT FOUND} (ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-})"
-          LLVM_STRIP="$STRIP" ./scripts/fetch-prebuilt.sh
+          ./scripts/fetch-prebuilt.sh
           ls -l app/app/src/main/jniLibs/arm64-v8a
           mkdir -p release
           {
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
-            echo "STRIP=${STRIP:-NOT FOUND}"
+            echo "LLVM_STRIP=${LLVM_STRIP:-}"
             ls -l app/app/src/main/jniLibs/arm64-v8a
-            which llvm-strip || true
-            find /usr/local/lib/android /opt "$HOME" -maxdepth 6 -name 'llvm-strip' -type f 2>/dev/null | head -5 || true
           } > release/ci-info.txt
           cat release/ci-info.txt
 
