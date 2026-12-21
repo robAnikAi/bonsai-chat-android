@@ -40,10 +40,24 @@ jobs:
         run: |
           chmod +x scripts/*.sh
           # Надёжно ищем llvm-strip из NDK (setup-android кладёт NDK в SDK/ndk/<версия>).
-          STRIP="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}" /usr/local/lib/android /opt -name llvm-strip -type f 2>/dev/null | head -1 || true)"
+          SEARCH="/usr/local/lib/android /usr/lib/android-sdk /opt $HOME ${RUNNER_TOOL_CACHE:-}"
+          for d in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK:-}"; do
+            [ -n "$d" ] && [ -d "$d" ] && SEARCH="$SEARCH $d"
+          done
+          STRIP="$(find $SEARCH -name llvm-strip -type f 2>/dev/null | head -1 || true)"
           echo "llvm-strip: ${STRIP:-NOT FOUND} (ANDROID_HOME=$ANDROID_HOME ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-})"
           LLVM_STRIP="$STRIP" ./scripts/fetch-prebuilt.sh
-          ls -l app/app/src/main/jniLibs/arm64-v8a | head -20
+          ls -l app/app/src/main/jniLibs/arm64-v8a
+          mkdir -p release
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+            echo "STRIP=${STRIP:-NOT FOUND}"
+            ls -l app/app/src/main/jniLibs/arm64-v8a
+            which llvm-strip || true
+            find /usr/local/lib/android /opt "$HOME" -maxdepth 6 -name 'llvm-strip' -type f 2>/dev/null | head -5 || true
+          } > release/ci-info.txt
+          cat release/ci-info.txt
 
       - name: Build release APK
         run: |
@@ -72,4 +86,6 @@ jobs:
             - Встроенный движок llama-server (arm64), поддержка PTQ1_0 / PQ2_0 / Q2_0 и MTP draft head.
             - Авто-подбор настроек под Snapdragon 695 (4 потока, KV q8_0, ctx 2048 для 27B, MTP: n-max 1 для 4B/9B, для 27B выключен по умолчанию).
             - Скачивание моделей с Hugging Face, импорт GGUF, чат, замер скорости.
-          files: release/BonsaiChat-1.0.0-arm64.apk
+          files: |
+            release/BonsaiChat-1.0.0-arm64.apk
+            release/ci-info.txt
