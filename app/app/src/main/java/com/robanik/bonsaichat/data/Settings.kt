@@ -1,0 +1,67 @@
+package com.robanik.bonsaichat.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class EngineConfig(
+    val ctx: Int = 4096,
+    val threads: Int = 4,
+    val threadsBatch: Int = 4,
+    val batch: Int = 256,
+    val ubatch: Int = 128,
+    val kvTypeK: String = "q8_0",
+    val kvTypeV: String = "q8_0",
+    val flashAttn: Boolean = true,
+    val mmap: Boolean = true,
+    val mtp: Boolean = false,
+    val specNMax: Int = 2,
+    val specNMin: Int = 0,
+    val specPMin: Float = 0.1f,
+    val cacheReuse: Int = 256,
+    val useVulkan: Boolean = false,
+    val gpuLayers: Int = 0,
+)
+
+@Serializable
+data class SamplingConfig(
+    val temperature: Float = 1.0f,
+    val topP: Float = 0.95f,
+    val topK: Int = 20,
+    val minP: Float = 0.0f,
+    val presencePenalty: Float = 0.0f,
+    val thinking: Boolean = false,
+    val reasoningEffort: String = "medium",
+    val maxTokens: Int = 2048,
+    val systemPrompt: String = "You are a helpful assistant",
+)
+
+@Serializable
+data class AppSettings(
+    val autoTune: Boolean = true,
+    val engine: EngineConfig = EngineConfig(),
+    val sampling: SamplingConfig = SamplingConfig(),
+    val activeModelId: String? = null,
+)
+
+private val Context.dataStore by preferencesDataStore(name = "bonsai_settings")
+private val KEY = stringPreferencesKey("settings_json")
+
+class SettingsStore(private val context: Context) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    suspend fun load(): AppSettings {
+        val raw = context.dataStore.data.first()[KEY] ?: return AppSettings()
+        return runCatching { json.decodeFromString<AppSettings>(raw) }.getOrDefault(AppSettings())
+    }
+
+    suspend fun save(settings: AppSettings) {
+        context.dataStore.edit { it[KEY] = json.encodeToString(settings) }
+    }
+}
