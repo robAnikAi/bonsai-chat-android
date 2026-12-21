@@ -130,6 +130,8 @@ def main():
                     help="baseline | kv_q8 | mtp1 | mtp2 | mtp3 | mtp2_pmin0 | mtp2_kv")
     ap.add_argument("--json-out", default="")
     a = ap.parse_args()
+    if os.sep not in a.bin and not os.path.isabs(a.bin):
+        a.bin = os.path.join(a.bin_dir, a.bin)
     if not a.label:
         a.label = os.path.basename(a.model)
     all_cases = {

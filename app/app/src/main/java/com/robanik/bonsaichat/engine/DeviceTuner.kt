@@ -97,6 +97,9 @@ object DeviceTuner {
     fun autoConfig(profile: DeviceProfile, modelSizeGb: Double, hasMtp: Boolean): EngineConfig {
         val ctx = contextFor(profile, modelSizeGb)
         val useGpu = false // Adreno 619: Vulkan для тернарных упаковок медленнее CPU; включается вручную
+        // Замеры на ПК-сборщике: MTP ускоряет 4B (+28%), а на 27B draft head только отнимает время CPU.
+        // Поэтому по умолчанию MTP включается для моделей меньше 5.5 ГБ и с глубиной черновика 1.
+        val useMtp = hasMtp && modelSizeGb < 5.5
         return if (profile.isSnapdragon695) {
             val threads = 4.coerceAtMost(profile.cores)
             EngineConfig(
@@ -109,8 +112,8 @@ object DeviceTuner {
                 kvTypeV = "q8_0",
                 flashAttn = true,
                 mmap = true,
-                mtp = hasMtp,
-                specNMax = 2,
+                mtp = useMtp,
+                specNMax = 1,
                 specNMin = 0,
                 specPMin = 0.1f,
                 cacheReuse = 256,
@@ -129,8 +132,8 @@ object DeviceTuner {
                 kvTypeV = if (profile.ramGb >= 6.0) "q8_0" else "f16",
                 flashAttn = true,
                 mmap = true,
-                mtp = hasMtp,
-                specNMax = 2,
+                mtp = useMtp,
+                specNMax = 1,
                 specNMin = 0,
                 specPMin = 0.1f,
                 cacheReuse = 256,
