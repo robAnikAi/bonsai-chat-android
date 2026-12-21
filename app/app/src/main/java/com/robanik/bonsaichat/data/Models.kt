@@ -79,7 +79,7 @@ object ModelCatalog {
             name = "Bonsai 2 9B · PTQ1_0",
             params = "9B", quant = "PTQ1_0", sizeLabel = "2.00 ГБ", sizeBytes = 2_000_000_000,
             repo = REPO_9B, fileName = "Ternary-Bonsai-2-9B-PTQ1_0.gguf", hasMtp = false,
-            recommended = true, note = "Быстрая и умная, комфортно идёт на 8 ГБ"
+            note = "Самая маленькая упаковка 9B"
         ),
         ModelInfo(
             id = id(REPO_9B, "Ternary-Bonsai-2-9B-PQ2_0-MTP-Q8_0.gguf"),
@@ -92,7 +92,8 @@ object ModelCatalog {
             id = id(REPO_9B, "Ternary-Bonsai-2-9B-PQ2_0.gguf"),
             name = "Bonsai 2 9B · PQ2_0",
             params = "9B", quant = "PQ2_0", sizeLabel = "2.42 ГБ", sizeBytes = 2_420_000_000,
-            repo = REPO_9B, fileName = "Ternary-Bonsai-2-9B-PQ2_0.gguf", hasMtp = false
+            repo = REPO_9B, fileName = "Ternary-Bonsai-2-9B-PQ2_0.gguf", hasMtp = false,
+            recommended = true, note = "Быстрее PTQ1_0 (замеры на ПК), комфортно идёт на 8 ГБ"
         ),
         ModelInfo(
             id = id(REPO_9B, "Ternary-Bonsai-2-9B-Q2_0.gguf"),
@@ -106,13 +107,14 @@ object ModelCatalog {
             name = "Bonsai 2 4B · PTQ1_0",
             params = "4B", quant = "PTQ1_0", sizeLabel = "0.95 ГБ", sizeBytes = 950_000_000,
             repo = REPO_4B, fileName = "Ternary-Bonsai-2-4B-PTQ1_0.gguf", hasMtp = false,
-            recommended = true, note = "Летает на Snapdragon 695"
+            note = "Самая маленькая упаковка 4B"
         ),
         ModelInfo(
             id = id(REPO_4B, "Ternary-Bonsai-2-4B-PQ2_0-MTP-Q8_0.gguf"),
             name = "Bonsai 2 4B · PQ2_0 + MTP",
             params = "4B", quant = "PQ2_0", sizeLabel = "1.27 ГБ", sizeBytes = 1_270_000_000,
-            repo = REPO_4B, fileName = "Ternary-Bonsai-2-4B-PQ2_0-MTP-Q8_0.gguf", hasMtp = true
+            repo = REPO_4B, fileName = "Ternary-Bonsai-2-4B-PQ2_0-MTP-Q8_0.gguf", hasMtp = true,
+            recommended = true, note = "Самая быстрая на Snapdragon 695: PQ2_0 + MTP (+28% в замере на ПК)"
         ),
         ModelInfo(
             id = id(REPO_4B, "Ternary-Bonsai-2-4B-PQ2_0.gguf"),
