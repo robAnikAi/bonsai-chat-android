@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.robanik.bonsaichat.data.EngineConfig
 import com.robanik.bonsaichat.data.SamplingConfig
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +76,7 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // ---------- Устройство ----------
             SectionTitle("Устройство")
             SettingsCard {
                 if (profile != null) {
@@ -116,6 +118,7 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 }
             }
 
+            // ---------- Движок ----------
             SectionTitle("Движок llama-server")
             SettingsCard {
                 SliderRow(
@@ -143,7 +146,7 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 Text("Батч (-b / -ub)", fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
                 OptionRow(listOf(128, 256, 512), cfg.batch, { "$it" }) {
-                    vm.updateEngine(cfg.copy(batch = it, ubatch = if (it <= 128) it else 128))
+                    vm.updateEngine(cfg.copy(batch = it, ubatch = minOf(it, 128).let { ub -> if (it <= 128) it else 128 }))
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("KV-кеш", fontWeight = FontWeight.Medium)
@@ -160,6 +163,16 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 }
                 SwitchRow("MTP draft head / спекулятивное декодирование", cfg.mtp, "Только для файлов *-mtp / *-MTP. Ускоряет генерацию в 1.2–1.8×") {
                     vm.updateEngine(cfg.copy(mtp = it))
+                }
+                SwitchRow("Постоянный опрос потоков (--poll 100)", cfg.poll >= 100, "Потоки не засыпают между токенами: меньше задержка, больше расход батареи") {
+                    vm.updateEngine(cfg.copy(poll = if (it) 100 else 50))
+                }
+                if (cfg.cpuMask.isNotBlank()) {
+                    Text(
+                        "Привязка потоков: маска ${cfg.cpuMask}${if (cfg.cpuStrict) " (жёсткая)" else ""} — сбросьте авто-тюнингом или вручную",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 if (cfg.mtp) {
                     SliderRow(
@@ -199,6 +212,7 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 }
             }
 
+            // ---------- Сэмплинг ----------
             SectionTitle("Генерация")
             SettingsCard {
                 SliderRow("Температура", String.format("%.2f", sampling.temperature), sampling.temperature, 0f..1.5f, 14) {
@@ -242,6 +256,7 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 )
             }
 
+            // ---------- Замер ----------
             SectionTitle("Замер скорости")
             SettingsCard {
                 Text(
@@ -256,6 +271,20 @@ fun SettingsScreen(vm: AppViewModel, state: UiState, onBack: () -> Unit) {
                 ) {
                     Text(if (state.benchRunning) "Замер…" else "Замерить скорость")
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { vm.autoTuneNow() },
+                    enabled = !state.benchRunning && activeRow != null,
+                ) {
+                    Text("Авто-тюнинг: замерить варианты и выбрать лучший")
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Проверит: потоки на всех ядрах, только большие ядра (A78), 2 больших + 2 малых, MTP вкл/выкл. " +
+                        "Занимает 1–4 минуты, всё пишется в logs/bench.log.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (state.benchResult != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(state.benchResult, style = MaterialTheme.typography.bodyMedium)
